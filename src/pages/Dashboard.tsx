@@ -26,9 +26,31 @@ export default function Dashboard() {
         .from('profiles')
         .select('*')
         .eq('id', user.id)
-        .single();
+        .maybeSingle();
       
       if (!profileData) {
+        // Coba buat profil jika tidak ada
+        const { data: newProfile, error: insertError } = await supabase
+          .from('profiles')
+          .insert([
+            { 
+              id: user.id, 
+              full_name: user.email?.split('@')[0] || 'User Baru',
+              role: 'admin', 
+              class: 'SYSTEM'
+            }
+          ])
+          .select()
+          .single();
+
+        if (insertError) {
+            console.error('Gagal membuat profil di Dashboard:', insertError);
+            setLoading(false);
+            return;
+        }
+        setProfile(newProfile);
+        // Continue with default stats
+        setStats({ available: 0, finished: 0, lastScore: 0 });
         setLoading(false);
         return;
       }

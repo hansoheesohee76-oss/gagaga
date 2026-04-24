@@ -16,6 +16,8 @@ import StudentExams from './pages/StudentExams';
 import TakeExam from './pages/TakeExam';
 import { DashboardLayout } from './components/DashboardLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import StudentResults from './pages/StudentResults';
+import ExamResultDetail from './pages/ExamResultDetail';
 
 export default function App() {
   if (!isSupabaseConfigured) {
@@ -102,7 +104,12 @@ export default function App() {
           } />
           <Route path="my-results" element={
             <ProtectedRoute role="siswa">
-               <div className="p-8 text-center text-gray-500 font-bold uppercase tracking-widest">Riwayat Nilai Saya</div>
+              <StudentResults />
+            </ProtectedRoute>
+          } />
+          <Route path="results/:attemptId" element={
+            <ProtectedRoute role="siswa">
+              <ExamResultDetail />
             </ProtectedRoute>
           } />
           

@@ -10,7 +10,12 @@ export default function BankSoal() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedWeight, setSelectedWeight] = useState('all');
+  const [selectedStatus, setSelectedStatus] = useState('all');
+  const [selectedDate, setSelectedDate] = useState('all');
+  const [usedQuestionIds, setUsedQuestionIds] = useState<Set<string>>(new Set());
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [profile, setProfile] = useState<any>(null);
 
   const [formData, setFormData] = useState<any>({
@@ -43,6 +48,11 @@ export default function BankSoal() {
     const { data: qData } = await qQuery.order('created_at', { ascending: false });
     const { data: sData } = await supabase.from('subjects').select('*');
     
+    // Fetch used questions
+    const { data: eqData } = await supabase.from('exam_questions').select('question_id');
+    const usedIds = new Set(eqData?.map(eq => eq.question_id) || []);
+    setUsedQuestionIds(usedIds);
+    
     if (qData) setQuestions(qData);
     if (sData) {
         setSubjects(sData);
@@ -57,15 +67,53 @@ export default function BankSoal() {
         const { data: { user } } = await supabase.auth.getUser();
         const payload = { ...formData, teacher_id: user?.id };
         
-        const { error } = await supabase.from('question_bank').insert([payload]);
-        if (error) throw error;
+        if (editingId) {
+            const { error } = await supabase.from('question_bank').update(payload).eq('id', editingId);
+            if (error) throw error;
+            alert('Soal berhasil diperbarui!');
+        } else {
+            const { error } = await supabase.from('question_bank').insert([payload]);
+            if (error) throw error;
+            alert('Soal berhasil ditambahkan!');
+        }
         
-        setIsModalOpen(false);
+        closeModal();
         fetchData();
-        alert('Soal berhasil ditambahkan!');
     } catch (err: any) {
         alert(err.message);
     }
+  };
+
+  const handleEdit = (question: Question) => {
+    setFormData({
+        subject_id: question.subject_id,
+        question: question.question,
+        option_a: question.option_a,
+        option_b: question.option_b,
+        option_c: question.option_c,
+        option_d: question.option_d,
+        option_e: question.option_e,
+        correct_answer: question.correct_answer,
+        score_weight: question.score_weight
+    });
+    setEditingId(question.id);
+    setIsModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingId(null);
+    setFormData({
+        subject_id: subjects.length > 0 ? subjects[0].id : '',
+        question: '',
+        option_a: '',
+        option_b: '',
+        option_c: '',
+        option_d: '',
+        option_e: '',
+        correct_answer: 'A',
+        score_weight: 1
+    });
   };
 
   const handleDelete = async (id: string) => {
@@ -74,10 +122,33 @@ export default function BankSoal() {
     fetchData();
   };
 
-  const filtered = questions.filter(q => 
-    q.question.toLowerCase().includes(search.toLowerCase()) &&
-    (selectedSubject === 'all' || q.subject_id === selectedSubject)
-  );
+  const filtered = questions.filter(q => {
+    const matchesSearch = q.question.toLowerCase().includes(search.toLowerCase());
+    const matchesSubject = selectedSubject === 'all' || q.subject_id === selectedSubject;
+    const matchesWeight = selectedWeight === 'all' || q.score_weight.toString() === selectedWeight;
+    
+    const isUsed = usedQuestionIds.has(q.id);
+    const matchesStatus = selectedStatus === 'all' || 
+                         (selectedStatus === 'used' && isUsed) || 
+                         (selectedStatus === 'unused' && !isUsed);
+    
+    let matchesDate = true;
+    if (selectedDate !== 'all') {
+        const createdDate = new Date(q.created_at);
+        const now = new Date();
+        if (selectedDate === 'today') {
+            matchesDate = createdDate.toDateString() === now.toDateString();
+        } else if (selectedDate === 'week') {
+            const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+            matchesDate = createdDate >= lastWeek;
+        } else if (selectedDate === 'month') {
+            const lastMonth = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+            matchesDate = createdDate >= lastMonth;
+        }
+    }
+
+    return matchesSearch && matchesSubject && matchesWeight && matchesStatus && matchesDate;
+  });
 
   return (
     <div className="space-y-6">
@@ -86,45 +157,114 @@ export default function BankSoal() {
            <h1 className="text-3xl font-black text-gray-900 tracking-tight">Bank Soal</h1>
            <p className="text-gray-500 font-medium">Kelola pertanyaan untuk setiap mata pelajaran.</p>
         </div>
-        <Button onClick={() => setIsModalOpen(true)}>
+        <Button onClick={() => {
+            setEditingId(null);
+            setIsModalOpen(true);
+        }}>
             <Plus size={20} /> Tambah Soal
         </Button>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-            <Input 
-                className="pl-10"
-                placeholder="Cari pertanyaan..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-            />
+      <div className="space-y-4">
+        <div className="flex flex-col md:flex-row gap-4">
+          <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+              <Input 
+                  className="pl-10"
+                  placeholder="Cari pertanyaan..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+              />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <select 
+                className="bg-white border border-gray-200 rounded-xl py-2 px-4 outline-none focus:border-red-500 transition-all font-medium text-sm"
+                value={selectedSubject}
+                onChange={(e) => setSelectedSubject(e.target.value)}
+            >
+                <option value="all">Mata Pelajaran: Semua</option>
+                {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+
+            <select 
+                className="bg-white border border-gray-200 rounded-xl py-2 px-4 outline-none focus:border-red-500 transition-all font-medium text-sm"
+                value={selectedWeight}
+                onChange={(e) => setSelectedWeight(e.target.value)}
+            >
+                <option value="all">Bobot: Semua</option>
+                <option value="1">Bobot: 1</option>
+                <option value="2">Bobot: 2</option>
+                <option value="3">Bobot: 3</option>
+                <option value="4">Bobot: 4</option>
+                <option value="5">Bobot: 5</option>
+            </select>
+
+            <select 
+                className="bg-white border border-gray-200 rounded-xl py-2 px-4 outline-none focus:border-red-500 transition-all font-medium text-sm"
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+            >
+                <option value="all">Status: Semua</option>
+                <option value="used">Status: Digunakan</option>
+                <option value="unused">Status: Belum Digunakan</option>
+            </select>
+
+            <select 
+                className="bg-white border border-gray-200 rounded-xl py-2 px-4 outline-none focus:border-red-500 transition-all font-medium text-sm"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+            >
+                <option value="all">Waktu: Semua</option>
+                <option value="today">Waktu: Hari Ini</option>
+                <option value="week">Waktu: Minggu Ini</option>
+                <option value="month">Waktu: Bulan Ini</option>
+            </select>
+
+            {(selectedSubject !== 'all' || selectedWeight !== 'all' || selectedStatus !== 'all' || selectedDate !== 'all' || search) && (
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                className="text-red-600 hover:bg-red-50"
+                onClick={() => {
+                  setSelectedSubject('all');
+                  setSelectedWeight('all');
+                  setSelectedStatus('all');
+                  setSelectedDate('all');
+                  setSearch('');
+                }}
+              >
+                Reset
+              </Button>
+            )}
+          </div>
         </div>
-        <select 
-            className="bg-white border border-gray-200 rounded-xl py-2 px-4 outline-none focus:border-red-500 transition-all font-medium"
-            value={selectedSubject}
-            onChange={(e) => setSelectedSubject(e.target.value)}
-        >
-            <option value="all">Semua Mata Pelajaran</option>
-            {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
       </div>
 
       <div className="grid gap-6">
-          {loading ? <p className="text-center py-10 text-gray-400">Memuat soal...</p> : 
-           filtered.length === 0 ? <p className="text-center py-10 text-gray-400">Belum ada soal.</p> :
+          {loading ? <p className="text-center py-10 text-slate-400">Memuat soal...</p> : 
+           filtered.length === 0 ? <p className="text-center py-10 text-slate-400">Tidak ada soal yang sesuai filter.</p> :
            filtered.map(q => (
               <Card key={q.id} className="hover:border-red-200 transition-all group overflow-visible">
                   <div className="flex justify-between items-start gap-4 mb-4">
-                      <div className="space-y-1">
-                         <div className="flex items-center gap-2">
+                      <div className="space-y-2">
+                         <div className="flex flex-wrap items-center gap-2">
                              <Badge variant="warning">{subjects.find(s => s.id === q.subject_id)?.name}</Badge>
                              <Badge>Bobot: {q.score_weight}</Badge>
+                             {usedQuestionIds.has(q.id) ? (
+                               <Badge variant="success">Digunakan di Ujian</Badge>
+                             ) : (
+                               <Badge variant="default">Belum Digunakan</Badge>
+                             )}
+                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-auto">
+                               Dibuat: {new Date(q.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                             </span>
                          </div>
-                         <h3 className="text-lg font-bold text-gray-900 leading-snug">{q.question}</h3>
+                         <h3 className="text-lg font-bold text-slate-900 leading-snug">{q.question}</h3>
                       </div>
                       <div className="flex gap-2">
+                         <Button size="sm" variant="ghost" className="text-gray-400 hover:text-red-600 hover:bg-red-50" onClick={() => handleEdit(q)}>
+                            <Edit size={16} />
+                         </Button>
                          <Button size="sm" variant="ghost" className="text-gray-400 hover:text-red-600 hover:bg-red-50" onClick={() => handleDelete(q.id)}>
                             <Trash2 size={16} />
                          </Button>
@@ -146,10 +286,12 @@ export default function BankSoal() {
 
       {isModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-gray-900/40 backdrop-blur-sm overflow-y-auto">
-            <Card className="w-full max-w-2xl shadow-2xl p-8 space-y-6 my-10">
+            <Card className="w-full max-w-2xl shadow-2xl p-8 space-y-6 my-10 relative">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-2xl font-black text-gray-900 tracking-tight text-red-600">Tambah Soal Baru</h2>
-                    <Button variant="ghost" size="sm" onClick={() => setIsModalOpen(false)}>Tutul</Button>
+                    <h2 className="text-2xl font-black text-gray-900 tracking-tight text-red-600">
+                      {editingId ? 'Edit Soal' : 'Tambah Soal Baru'}
+                    </h2>
+                    <Button variant="ghost" size="sm" onClick={closeModal}>Tutup</Button>
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-6">
@@ -219,8 +361,10 @@ export default function BankSoal() {
                     </div>
 
                     <div className="pt-4 flex gap-3">
-                        <Button variant="secondary" className="flex-1" type="button" onClick={() => setIsModalOpen(false)}>Batal</Button>
-                        <Button variant="primary" className="flex-1" type="submit">Simpan Soal</Button>
+                        <Button variant="secondary" className="flex-1" type="button" onClick={closeModal}>Batal</Button>
+                        <Button variant="primary" className="flex-1" type="submit">
+                          {editingId ? 'Simpan Perubahan' : 'Simpan Soal'}
+                        </Button>
                     </div>
                 </form>
             </Card>

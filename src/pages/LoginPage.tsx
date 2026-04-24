@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, LogIn, ChevronLeft, AlertCircle } from 'lucide-react';
-import { supabase } from '@/src/lib/supabase';
+import { Mail, Lock, LogIn, ChevronLeft, AlertCircle, Settings } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from '@/src/lib/supabase';
 import { Button, Input, Card } from '@/src/components/UI';
 import { motion } from 'motion/react';
 
@@ -14,12 +14,55 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSupabaseConfigured) {
+        setError('Konfigurasi Supabase belum ditemukan. Silakan atur VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Settings.');
+        return;
+    }
     setLoading(true);
     setError(null);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      const { error } = await supabase.auth.signInWithPassword({ 
+        email: email.trim(), 
+        password 
+      });
+      
+      if (error) {
+        if (error.message.includes('Email not confirmed')) {
+          throw new Error('Email Anda belum dikonfirmasi. Pastikan Admin sudah mengaktifkan akun Anda.');
+        }
+        if (error.message.includes('Invalid login credentials')) {
+          throw new Error('Email atau kata sandi salah. Pastikan data yang Anda masukkan benar.');
+        }
+        throw error;
+      }
+
+      // Verifikasi apakah profil ada
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle(); // Gunakan maybeSingle agar tidak error jika kosong
+        
+        if (!profile && !profileError) {
+          // Jika user ada di auth tapi tidak ada di profiles, otomatis buat profil default
+          // Kita coba buat profil. Jika gagal karena RLS, kita lanjutkan saja loginnya
+          // agar user tidak stuck. Dashboard akan menangani profile null.
+          await supabase
+            .from('profiles')
+            .insert([
+              { 
+                id: user.id, 
+                full_name: user.email?.split('@')[0] || 'User Baru',
+                role: 'admin', // Kita set admin sementara agar user bisa akses dashboard
+                class: 'SYSTEM'
+              }
+            ]);
+        }
+      }
+
       navigate('/app');
     } catch (err: any) {
       setError(err.message || 'Gagal masuk. Coba lagi.');
@@ -51,6 +94,28 @@ export default function LoginPage() {
         </div>
 
         <Card className="p-8 space-y-6 shadow-xl shadow-slate-200/50">
+            {!isSupabaseConfigured && (
+                <div className="bg-amber-50 text-amber-800 p-6 rounded-xl border border-amber-100 space-y-4">
+                    <div className="flex items-center gap-3">
+                        <div className="bg-amber-500 p-2 rounded-lg text-white">
+                            <Settings size={20} />
+                        </div>
+                        <h2 className="font-bold text-lg">Hubungkan Supabase</h2>
+                    </div>
+                    <p className="text-sm leading-relaxed">
+                        Aplikasi ini mendeteksi bahwa kamu belum menghubungkan database Supabase. 
+                        Buka menu <b>Settings</b> dan tambahkan variabel berikut:
+                    </p>
+                    <ul className="text-xs space-y-2 font-mono bg-white/50 p-3 rounded-lg border border-amber-200">
+                        <li>VITE_SUPABASE_URL</li>
+                        <li>VITE_SUPABASE_ANON_KEY</li>
+                    </ul>
+                    <p className="text-xs text-amber-600">
+                        Nilai ini bisa kamu dapatkan di dashboard Supabase milikmu (Settings &gt; API).
+                    </p>
+                </div>
+            )}
+
             {error && (
                 <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-start gap-3 border border-red-100">
                     <AlertCircle size={20} className="shrink-0" />

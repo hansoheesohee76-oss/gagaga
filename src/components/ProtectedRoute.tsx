@@ -22,7 +22,7 @@ export function ProtectedRoute({ children, role }: { children: React.ReactNode; 
         .from('profiles')
         .select('role')
         .eq('id', session.user.id)
-        .single();
+        .maybeSingle();
       
       setAuthenticated(true);
       setUserRole(profile?.role || null);

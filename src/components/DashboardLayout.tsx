@@ -82,6 +82,19 @@ export function DashboardLayout() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex font-sans">
+      {/* Backdrop for mobile */}
+      <AnimatePresence>
+        {isSidebarOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setIsSidebarOpen(false)}
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 lg:hidden"
+          />
+        )}
+      </AnimatePresence>
+
       {/* Sidebar */}
       <AnimatePresence mode="wait">
         {isSidebarOpen && (
@@ -91,7 +104,7 @@ export function DashboardLayout() {
             exit={{ x: -300, opacity: 0 }}
             className="fixed lg:sticky top-0 left-0 z-50 h-screen w-[260px] bg-white border-r border-slate-200 flex flex-col shadow-xl lg:shadow-none"
           >
-            <div className="p-6">
+            <div className="p-6 flex items-center justify-between">
                <div className="flex items-center gap-3">
                   <div className="bg-red-600 w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold shadow-lg shadow-red-200">
                     S
@@ -100,6 +113,14 @@ export function DashboardLayout() {
                     <h1 className="font-bold text-gray-900 tracking-tight leading-4 text-xs">SMK PRIMA<br />UNGGUL</h1>
                   </div>
                </div>
+               <Button 
+                variant="ghost" 
+                size="sm" 
+                onClick={() => setIsSidebarOpen(false)}
+                className="lg:hidden text-slate-400"
+               >
+                 <X size={20} />
+               </Button>
             </div>
 
             <nav className="flex-1 px-4 py-2 space-y-1">
@@ -107,6 +128,11 @@ export function DashboardLayout() {
                 <Link
                   key={item.id}
                   to={item.path}
+                  onClick={() => {
+                    if (window.innerWidth < 1024) {
+                      setIsSidebarOpen(false);
+                    }
+                  }}
                   className={cn(
                     "flex items-center gap-3 px-4 py-3 rounded-lg transition-all font-semibold text-sm group",
                     location.pathname === item.path 
@@ -153,7 +179,7 @@ export function DashboardLayout() {
             variant="ghost" 
             size="sm" 
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="lg:hidden"
+            className="text-slate-500"
           >
             <Menu size={20} />
           </Button>
